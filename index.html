@@ -180,7 +180,7 @@
     appearance: none;
     -webkit-appearance: none;
     outline: none;
-    width: 120px;
+    width: 108px;
     text-align: center;
     box-shadow:
       inset 0 1px 3px rgba(0,0,0,0.6),
@@ -188,6 +188,17 @@
       0 0 0 1px var(--p1);
     letter-spacing: 1px;
   }
+
+  #near-me {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    width: 108px; min-height: 36px; margin-top: 6px;
+    font-size: 12px;
+    color: var(--p6);
+    background: var(--seal-dark);
+    border: 1px solid var(--p3);
+    cursor: pointer;
+  }
+  #near-me input { accent-color: var(--seal-gold); }
 
   #route-select:hover { border-color: var(--seal-gold); }
 
@@ -439,6 +450,7 @@
   <input id="route-select" list="route-list" aria-label="Bus route" value="26"
          autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
   <datalist id="route-list"></datalist>
+  <label id="near-me"><input type="checkbox"> Nearest first</label>
 </div>
 
 <!-- Stats -->
@@ -502,9 +514,10 @@
 
   // ── Map ──────────────────────────────────────────────
   const map = L.map('map', {
-    zoomControl: true,
+    zoomControl: false,
     attributionControl: false,
   }).setView([51.52, -0.09], 12);
+  L.control.zoom({ position: 'topright' }).addTo(map);
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -534,16 +547,48 @@
       line.routeSections.forEach(s => { ends[s.direction] = ends[s.direction] || s.destinationName; });
       if (ends.outbound || ends.inbound) ROUTES[line.name.toUpperCase()] = ends;
     });
-    const list = document.getElementById('route-list');
-    const others = Object.keys(ROUTES)
-      .filter(name => !PINNED.includes(name))
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-    [...PINNED.filter(name => ROUTES[name]), ...others]
-      .forEach(name => {
-        const { outbound, inbound } = ROUTES[name];
-        list.append(new Option([inbound, outbound].filter(Boolean).join(' – '), name));
-      });
+    fillRouteList();
   }
+
+  // Nearby routes first (when asked for), then the pinned ones, then the rest in order.
+  // `metres` gives the distance to each nearby route's closest stop: { '55': 120 }
+  function fillRouteList(metres = {}) {
+    const names = Object.keys(ROUTES).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    const nearby = names.filter(name => name in metres).sort((a, b) => metres[a] - metres[b]);
+    const ordered = new Set([...nearby, ...PINNED.filter(name => ROUTES[name]), ...names]);
+    document.getElementById('route-list').replaceChildren(...[...ordered].map(name => {
+      const { outbound, inbound } = ROUTES[name];
+      const ends = [inbound, outbound].filter(Boolean).join(' – ');
+      return new Option(name in metres ? `${metres[name]}m away · ${ends}` : ends, name);
+    }));
+  }
+
+  // ── Nearest first ────────────────────────────────────
+  const nearBox = document.querySelector('#near-me input');
+
+  async function sortByNearest() {
+    try {
+      const { coords } = await new Promise((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 15000, maximumAge: 60000 }));
+      const { stopPoints } = await fetch('https://api.tfl.gov.uk/StopPoint/?stopTypes=NaptanPublicBusCoachTram&modes=bus&radius=800'
+        + `&lat=${coords.latitude.toFixed(4)}&lon=${coords.longitude.toFixed(4)}`).then(r => r.json());
+      const metres = {};
+      stopPoints.forEach(stop => stop.lines.forEach(line => {
+        const name = line.name.toUpperCase();
+        if (ROUTES[name]) metres[name] = Math.min(metres[name] ?? Infinity, Math.round(stop.distance));
+      }));
+      if (nearBox.checked) fillRouteList(metres);
+    } catch (err) {
+      console.error('[marauder]', err);
+      nearBox.checked = false;
+      document.getElementById('updated').textContent = 'The map cannot find you…';
+    }
+  }
+
+  nearBox.addEventListener('change', () => {
+    try { localStorage.setItem('nearestFirst', nearBox.checked ? 'yes' : ''); } catch (err) {}
+    nearBox.checked ? sortByNearest() : fillRouteList();
+  });
 
   // ── Route lines ──────────────────────────────────────
   function clearRouteLines() {
@@ -727,6 +772,8 @@
   // ── Init ─────────────────────────────────────────────
   (async function init() {
     await loadRouteList();
+    try { nearBox.checked = localStorage.getItem('nearestFirst') === 'yes'; } catch (err) {}
+    if (nearBox.checked) sortByNearest();
     await switchRoute(activeRoute);
     setInterval(fetchVehicles, REFRESH_MS);
   })();
