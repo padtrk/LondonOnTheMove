@@ -24,12 +24,6 @@
     --seal:      #6b1414;
     --seal-dark: #3d0a0a;
     --seal-gold: #c8960c;
-    --gryff-r:   #8b0000;
-    --gryff-g:   #b8860b;
-    --slyth-g:   #1a4d2e;
-    --slyth-s:   #6b8f71;
-    --raven-b:   #0a1f5c;
-    --raven-br:  #7a4f00;
     --stop-y:    #e6b800;
     --stop-b:    #5c4400;
   }
@@ -177,7 +171,7 @@
 
   #route-select {
     font-family: 'Cinzel', serif;
-    font-size: 15px;
+    font-size: 16px;          /* smaller makes iPhones zoom in */
     color: var(--p7);
     background: var(--seal-dark);
     border: 1.5px solid var(--p3);
@@ -186,18 +180,13 @@
     appearance: none;
     -webkit-appearance: none;
     outline: none;
-    min-width: 120px;
+    width: 120px;
     text-align: center;
     box-shadow:
       inset 0 1px 3px rgba(0,0,0,0.6),
       0 2px 6px rgba(0,0,0,0.5),
       0 0 0 1px var(--p1);
     letter-spacing: 1px;
-  }
-
-  #route-select option {
-    background: var(--seal-dark);
-    font-size: 16px;
   }
 
   #route-select:hover { border-color: var(--seal-gold); }
@@ -272,6 +261,7 @@
   #legend {
     position: absolute;
     bottom: 28px; right: 14px;
+    max-width: calc(100vw - 218px);   /* stops short of the stats panel */
     z-index: 1000;
     background: linear-gradient(135deg, rgba(44,26,4,0.94) 0%, rgba(26,15,0,0.96) 100%);
     border: 1px solid var(--p3);
@@ -357,17 +347,9 @@
 
   .bus-dot.stale { opacity: 0.25; }
 
-  /* route 26 — Gryffindor */
-  .r26-1 { background: var(--gryff-r); box-shadow: 0 0 7px 2px rgba(139,0,0,0.6), 0 0 3px 1px rgba(139,0,0,0.9) inset; }
-  .r26-2 { background: var(--gryff-g); box-shadow: 0 0 7px 2px rgba(184,134,11,0.6), 0 0 3px 1px rgba(184,134,11,0.9) inset; }
-
-  /* route 55 — Slytherin */
-  .r55-1 { background: var(--slyth-g); box-shadow: 0 0 7px 2px rgba(26,77,46,0.6), 0 0 3px 1px rgba(26,77,46,0.9) inset; }
-  .r55-2 { background: var(--slyth-s); box-shadow: 0 0 7px 2px rgba(107,143,113,0.6), 0 0 3px 1px rgba(107,143,113,0.9) inset; }
-
-  /* route 149 — Ravenclaw */
-  .r149-1 { background: var(--raven-b);  box-shadow: 0 0 7px 2px rgba(10,31,92,0.6), 0 0 3px 1px rgba(10,31,92,0.9) inset; }
-  .r149-2 { background: var(--raven-br); box-shadow: 0 0 7px 2px rgba(122,79,0,0.6), 0 0 3px 1px rgba(122,79,0,0.9) inset; }
+  /* the colours are set per route by switchRoute() */
+  .dir-1 { background: var(--dir1); box-shadow: 0 0 7px 2px color-mix(in srgb, var(--dir1) 60%, transparent); }
+  .dir-2 { background: var(--dir2); box-shadow: 0 0 7px 2px color-mix(in srgb, var(--dir2) 60%, transparent); }
 
   /* ═══ STOP MARKERS ══════════════════════════════════ */
   .stop-sq {
@@ -454,11 +436,9 @@
 <!-- Route selector -->
 <div id="selector-wrap">
   <span id="selector-label">Consult the Map</span>
-  <select id="route-select">
-    <option value="26">Route 26</option>
-    <option value="55">Route 55</option>
-    <option value="149">Route 149</option>
-  </select>
+  <input id="route-select" list="route-list" aria-label="Bus route" value="26"
+         autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  <datalist id="route-list"></datalist>
 </div>
 
 <!-- Stats -->
@@ -493,32 +473,20 @@
   const STALE_SECS  = 180;
   const STOP_ZOOM   = 14;
 
-  const ROUTES = {
-    '26': {
-      label: 'Route XXVI',
-      terminus: ['→ Victoria', '→ Hackney Wick'],
-      dir1Class: 'r26-1', dir2Class: 'r26-2',
-      dir1Colour: '#8b0000', dir2Colour: '#b8860b',
-      lineCol1: '#8b0000',   lineCol2: '#b8860b',
-      tflId: '26',
-    },
-    '55': {
-      label: 'Route LV',
-      terminus: ['→ Oxford Circus', '→ Walthamstow'],
-      dir1Class: 'r55-1', dir2Class: 'r55-2',
-      dir1Colour: '#1a4d2e', dir2Colour: '#6b8f71',
-      lineCol1: '#1a4d2e',   lineCol2: '#6b8f71',
-      tflId: '55',
-    },
-    '149': {
-      label: 'Route CXLIX',
-      terminus: ['→ London Bridge', '→ Edmonton Green'],
-      dir1Class: 'r149-1', dir2Class: 'r149-2',
-      dir1Colour: '#0a1f5c', dir2Colour: '#7a4f00',
-      lineCol1: '#0a1f5c',   lineCol2: '#7a4f00',
-      tflId: '149',
-    },
-  };
+  const TFL = 'https://api.tfl.gov.uk/Line/';
+
+  // Each route wears the colours of a Hogwarts house, chosen by its number.
+  const HOUSES = [
+    ['#c98a00', '#3a2a10'],   // Hufflepuff
+    ['#0a1f5c', '#7a4f00'],   // Ravenclaw
+    ['#8b0000', '#b8860b'],   // Gryffindor
+    ['#1a4d2e', '#6b8f71'],   // Slytherin
+  ];
+  const houseOf = route => HOUSES[(route.match(/\d+/) || [0])[0] % 4];
+
+  // Every London bus route, from TfL: { '26': { outbound: 'Victoria', inbound: 'Hackney' } }
+  // The live feed calls outbound direction 1 and inbound direction 2.
+  let ROUTES = {};
 
   let activeRoute  = '26';
   let allVehicles  = [];
@@ -540,22 +508,35 @@
 
   // ── Legend ───────────────────────────────────────────
   function buildLegend(route) {
-    const cfg  = ROUTES[route];
-    const body = document.getElementById('legend-body');
-    body.innerHTML = `
+    const [colour1, colour2] = houseOf(route);
+    const row = (colour, end) => end ? `
       <div class="leg-row">
-        <span class="leg-foot" style="background:${cfg.dir1Colour}"></span>
-        ${cfg.terminus[0]}
-      </div>
-      <div class="leg-row">
-        <span class="leg-foot" style="background:${cfg.dir2Colour}"></span>
-        ${cfg.terminus[1]}
-      </div>
+        <span class="leg-foot" style="background:${colour}"></span>
+        → ${end}
+      </div>` : '';
+    document.getElementById('legend-body').innerHTML =
+      row(colour1, ROUTES[route].outbound) + row(colour2, ROUTES[route].inbound) + `
       <div class="leg-row">
         <span class="leg-sq"></span>
         Bus stop
       </div>
     `;
+  }
+
+  async function loadRouteList() {
+    const lines = await fetch(TFL + 'Mode/bus/Route?serviceTypes=Regular').then(r => r.json());
+    lines.forEach(line => {
+      const ends = {};
+      line.routeSections.forEach(s => { ends[s.direction] = ends[s.direction] || s.destinationName; });
+      if (ends.outbound || ends.inbound) ROUTES[line.name.toUpperCase()] = ends;
+    });
+    const list = document.getElementById('route-list');
+    Object.keys(ROUTES)
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+      .forEach(name => {
+        const { outbound, inbound } = ROUTES[name];
+        list.append(new Option([inbound, outbound].filter(Boolean).join(' – '), name));
+      });
   }
 
   // ── Route lines ──────────────────────────────────────
@@ -566,15 +547,15 @@
 
   async function loadRoute(routeId) {
     clearRouteLines();
-    const cfg = ROUTES[routeId];
+    const sequence = direction => ROUTES[routeId][direction]
+      ? fetch(`${TFL}${routeId}/Route/Sequence/${direction}?serviceTypes=Regular&excludeCrowding=true`).then(r => r.json())
+      : {};
+    const [outRes, inRes] = await Promise.all([sequence('outbound'), sequence('inbound')]);
+    if (routeId !== activeRoute) return;   // another route was chosen meanwhile
 
-    const [outRes, inRes] = await Promise.all([
-      fetch(`https://api.tfl.gov.uk/Line/${cfg.tflId}/Route/Sequence/outbound?serviceTypes=Regular&excludeCrowding=true`).then(r => r.json()),
-      fetch(`https://api.tfl.gov.uk/Line/${cfg.tflId}/Route/Sequence/inbound?serviceTypes=Regular&excludeCrowding=true`).then(r => r.json()),
-    ]);
-
-    drawLines(outRes, cfg.lineCol1);
-    drawLines(inRes,  cfg.lineCol2);
+    const [colour1, colour2] = houseOf(routeId);
+    drawLines(outRes, colour1);
+    drawLines(inRes,  colour2);
 
     if (!stopsLoaded[routeId]) {
       stopsData[routeId] = {};
@@ -592,10 +573,10 @@
   function drawLines(data, colour) {
     (data.lineStrings || []).forEach(ls => {
       try {
-        const coords  = JSON.parse(ls);
-        const latlngs = coords.map(([lon, lat]) => [lat, lon]);
+        // each string holds a list of lines, each a list of [lon, lat]
+        const latlngs = JSON.parse(ls).map(line => line.map(([lon, lat]) => [lat, lon]));
         const l = L.polyline(latlngs, {
-          color: colour, weight: 2, opacity: 0.5, dashArray: '8 5',
+          color: colour, weight: 3, opacity: 0.7, dashArray: '8 5',
         }).addTo(map);
         routeLines.push(l);
       } catch (e) {}
@@ -647,7 +628,6 @@
   }
 
   function renderVehicles() {
-    const cfg   = ROUTES[activeRoute];
     const now   = Date.now();
     const shown = allVehicles.filter(v => v.route === activeRoute);
     const seen  = new Set();
@@ -664,7 +644,7 @@
       const isStale = ageSec > STALE_SECS;
       isStale ? stale++ : active++;
 
-      const dirCls = v.directionRef === '1' ? cfg.dir1Class : cfg.dir2Class;
+      const dirCls = v.directionRef === '1' ? 'dir-1' : 'dir-2';
       const cls    = `bus-dot ${dirCls}${isStale ? ' stale' : ''}`;
       const dest   = (v.destinationName || '').replace(/_/g, ' ').trim() || '—';
       const title  = `${v.route} · ${v.vehicleRef} → ${dest}`;
@@ -701,10 +681,12 @@
   // ── Worker fetch ─────────────────────────────────────
   async function fetchVehicles() {
     try {
-      const res  = await fetch(WORKER_URL);
+      const route = activeRoute;
+      const res  = await fetch(WORKER_URL + '?route=' + route);
       if (!res.ok) throw new Error('worker ' + res.status);
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      if (route !== activeRoute) return;
       allVehicles = data.vehicles || [];
       renderVehicles();
     } catch (err) {
@@ -716,22 +698,32 @@
   // ── Route switch ─────────────────────────────────────
   async function switchRoute(routeId) {
     activeRoute = routeId;
+    routeInput.value = routeId;
+    const [colour1, colour2] = houseOf(routeId);
+    document.body.style.setProperty('--dir1', colour1);
+    document.body.style.setProperty('--dir2', colour2);
     clearBusMarkers();
+    clearStops();
     buildLegend(routeId);
     document.getElementById('s-active').textContent = '—';
     document.getElementById('s-stale').textContent  = '—';
     document.getElementById('updated').textContent  = 'Consulting the oracle…';
-    await loadRoute(routeId);
-    renderVehicles();
+    await Promise.all([loadRoute(routeId), fetchVehicles()]);
   }
 
-  document.getElementById('route-select').addEventListener('change', e => switchRoute(e.target.value));
+  const routeInput = document.getElementById('route-select');
+  routeInput.addEventListener('focus', () => { routeInput.value = ''; });   // so the whole list shows
+  routeInput.addEventListener('blur',  () => { routeInput.value = activeRoute; });
+  routeInput.addEventListener('change', () => {
+    const wanted = routeInput.value.trim().toUpperCase();
+    if (ROUTES[wanted]) switchRoute(wanted);
+    routeInput.blur();
+  });
 
   // ── Init ─────────────────────────────────────────────
   (async function init() {
-    buildLegend(activeRoute);
+    await loadRouteList();
     await switchRoute(activeRoute);
-    await fetchVehicles();
     setInterval(fetchVehicles, REFRESH_MS);
   })();
 
