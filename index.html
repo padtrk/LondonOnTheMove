@@ -475,12 +475,16 @@
 
   const TFL = 'https://api.tfl.gov.uk/Line/';
 
+  // Paddy's own routes, listed first
+  const PINNED = ['55', '149', '388'];
+
   // Each route wears the colours of a Hogwarts house, chosen by its number.
+  // One colour is always much lighter than the other, so the directions are easy to tell apart.
   const HOUSES = [
-    ['#c98a00', '#3a2a10'],   // Hufflepuff
-    ['#0a1f5c', '#7a4f00'],   // Ravenclaw
-    ['#8b0000', '#b8860b'],   // Gryffindor
-    ['#1a4d2e', '#6b8f71'],   // Slytherin
+    ['#ffc800', '#1a1a1a'],   // Hufflepuff
+    ['#0b4be0', '#ff8a00'],   // Ravenclaw
+    ['#d0021b', '#ffc800'],   // Gryffindor
+    ['#008f3e', '#f4f7f8'],   // Slytherin
   ];
   const houseOf = route => HOUSES[(route.match(/\d+/) || [0])[0] % 4];
 
@@ -531,8 +535,10 @@
       if (ends.outbound || ends.inbound) ROUTES[line.name.toUpperCase()] = ends;
     });
     const list = document.getElementById('route-list');
-    Object.keys(ROUTES)
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    const others = Object.keys(ROUTES)
+      .filter(name => !PINNED.includes(name))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    [...PINNED.filter(name => ROUTES[name]), ...others]
       .forEach(name => {
         const { outbound, inbound } = ROUTES[name];
         list.append(new Option([inbound, outbound].filter(Boolean).join(' – '), name));
@@ -554,8 +560,9 @@
     if (routeId !== activeRoute) return;   // another route was chosen meanwhile
 
     const [colour1, colour2] = houseOf(routeId);
-    drawLines(outRes, colour1);
-    drawLines(inRes,  colour2);
+    // both directions often share a road, so the second is drawn thinner on top of the first
+    drawLines(outRes, colour1, 8);
+    drawLines(inRes,  colour2, 3);
 
     if (!stopsLoaded[routeId]) {
       stopsData[routeId] = {};
@@ -570,16 +577,13 @@
     if (allCoords.length) map.fitBounds(allCoords, { padding: [60, 60] });
   }
 
-  function drawLines(data, colour) {
+  function drawLines(data, colour, weight) {
     (data.lineStrings || []).forEach(ls => {
-      try {
-        // each string holds a list of lines, each a list of [lon, lat]
-        const latlngs = JSON.parse(ls).map(line => line.map(([lon, lat]) => [lat, lon]));
-        const l = L.polyline(latlngs, {
-          color: colour, weight: 3, opacity: 0.7, dashArray: '8 5',
-        }).addTo(map);
-        routeLines.push(l);
-      } catch (e) {}
+      // each string holds a list of lines, each a list of [lon, lat]
+      const latlngs = JSON.parse(ls).map(line => line.map(([lon, lat]) => [lat, lon]));
+      const ink = L.polyline(latlngs, { color: '#1a0f00', weight: weight + 2, opacity: 0.7 });
+      const line = L.polyline(latlngs, { color: colour, weight });
+      routeLines.push(ink.addTo(map), line.addTo(map));
     });
   }
 
